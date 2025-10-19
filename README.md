@@ -14,9 +14,9 @@ By the end of this week, you should understand the fundamentals of object detect
 **Key Topics:** Bounding boxes, anchors vs. anchor-free methods, non-max suppression (NMS).
 
 **Resources:**
-- [Ultralytics YOLOv8 Overview](https://docs.ultralytics.com/models/yolov8/)
-- [DETR Explained Visually – Facebook AI](https://youtu.be/T35ba_VXkMY)
-- [Roboflow: What Is Object Detection?](https://blog.roboflow.com/what-is-object-detection/)
+- [Ultralytics YOLOv8 Overview]
+- [DETR Explained Visually – Facebook AI]
+- [Roboflow: What Is Object Detection?]
 
 ---
 
@@ -26,9 +26,9 @@ By the end of this week, you should understand the fundamentals of object detect
 **Key Topics:** Feature hierarchies, transfer learning, CNN layers as feature extractors.
 
 **Resources:**
-- [What Is a Backbone in Object Detection?](https://towardsdatascience.com/what-is-a-backbone-network-in-deep-learning-6a3f8bca8a3f)
-- [Visualizing Feature Maps in CNNs (YouTube)](https://youtu.be/AgkfIQ4IGaM)
-- [Extracting Feature Maps in PyTorch – Medium Tutorial](https://medium.com/analytics-vidhya/extracting-feature-maps-from-pretrained-models-using-pytorch-f26d76b64943)
+- [What Is a Backbone in Object Detection?]
+- [Visualizing Feature Maps in CNNs (YouTube)]
+- [Extracting Feature Maps in PyTorch – Medium Tutorial]
 
 ---
 
@@ -38,9 +38,9 @@ By the end of this week, you should understand the fundamentals of object detect
 **Key Topics:** Support set, query set, prototype vectors, distance-based classification.
 
 **Resources:**
-- [Prototypical Networks for Few-Shot Learning – Paper Summary](https://lilianweng.github.io/posts/2018-11-30-meta-learning/#prototypical-networks)
-- [Few-Shot Learning Explained Simply (YouTube)](https://youtu.be/RIuDj5Ke6PY)
-- [Roboflow: Intro to Few-Shot Object Detection](https://blog.roboflow.com/few-shot-object-detection/)
+- [A bit chellenging, but rewarding if you get it!: Prototypical Networks for Few-Shot Learning – Paper Summary](https://lilianweng.github.io/posts/2018-11-30-meta-learning/#prototypical-networks)
+- [Few-Shot Learning Explained Simply (YouTube, gonna try looking for some videos)]
+- [Understanding: Intro to Few-Shot Object Detection](https://arxiv.org/html/2404.04799v1)
 
 ---
 
@@ -50,8 +50,8 @@ By the end of this week, you should understand the fundamentals of object detect
 **Key Topics:** Embedding space, contrastive loss, cosine vs. Euclidean distance.
 
 **Resources:**
-- [Metric Learning Basics – Towards Data Science](https://towardsdatascience.com/metric-learning-intro-66c5e2e0f2d8)
-- [Cosine Similarity vs Euclidean Distance – Visual Guide](https://towardsdatascience.com/cosine-similarity-vs-euclidean-distance-fba3396d1334)
+- [Metric Learning Basics – Towards Data Science]
+- [Cosine Similarity vs Euclidean Distance – Understand Visual and conceptual difference]
 
 ---
 
@@ -61,8 +61,8 @@ By the end of this week, you should understand the fundamentals of object detect
 **Key Topics:** TorchVision models, forward hooks, intermediate feature extraction.
 
 **Resources:**
-- [Intro to TorchVision Models – PyTorch Docs](https://pytorch.org/vision/stable/models.html)
-- [Extract Features from ResNet in PyTorch – Debugger Cafe](https://debuggercafe.com/extracting-features-from-pretrained-models-in-pytorch/)
+- [Intro to TorchVision Models – PyTorch Docs]
+- [Extract Features from ResNet in PyTorch – Debugger Cafe, (Understand what a ResNet is first!]
 
 ---
 
@@ -72,6 +72,7 @@ By the end of this week, you should understand the fundamentals of object detect
 - Explain what a backbone is and why DFOD freezes it.  
 - Understand the intuition behind prototype-based learning.  
 - Be able to load a pretrained CNN in PyTorch and extract feature maps.
+- Ready for Phase 1: Baseline Testing!
 
 ---
 
