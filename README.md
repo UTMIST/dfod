@@ -26,9 +26,9 @@ By the end of this week, you should understand the fundamentals of object detect
 **Key Topics:** Feature hierarchies, transfer learning, CNN layers as feature extractors.
 
 **Resources:**
-- [What Is a Backbone in Object Detection?]
-- [Visualizing Feature Maps in CNNs (YouTube)]
-- [Extracting Feature Maps in PyTorch – Medium Tutorial]
+- [What Is a Backbone in Object Detection?](https://www.baeldung.com/cs/neural-network-backbone)
+- [Visualizing Feature Maps in CNNs (YouTube)](https://www.youtube.com/watch?v=K88ZuDN0YxA)
+- [Extracting Feature Maps in PyTorch – Medium Tutorial](https://ravivaishnav20.medium.com/visualizing-feature-maps-using-pytorch-12a48cd1e573)
 
 ---
 
@@ -39,7 +39,7 @@ By the end of this week, you should understand the fundamentals of object detect
 
 **Resources:**
 - [A bit chellenging, but rewarding if you get it!: Prototypical Networks for Few-Shot Learning – Paper Summary](https://lilianweng.github.io/posts/2018-11-30-meta-learning/#prototypical-networks)
-- [Few-Shot Learning Explained Simply (YouTube, gonna try looking for some videos)]
+- [Few-Shot Learning Explained Simply](https://www.youtube.com/watch?v=hE7eGew4eeg)
 - [Understanding: Intro to Few-Shot Object Detection](https://arxiv.org/html/2404.04799v1)
 
 ---
@@ -50,8 +50,8 @@ By the end of this week, you should understand the fundamentals of object detect
 **Key Topics:** Embedding space, contrastive loss, cosine vs. Euclidean distance.
 
 **Resources:**
-- [Metric Learning Basics – Towards Data Science]
-- [Cosine Similarity vs Euclidean Distance – Understand Visual and conceptual difference]
+- [Metric Learning Basics – Towards Data Science](https://medium.com/mlworks/a-deep-dive-into-metric-learning-81223599c52d)
+- [Cosine Similarity vs Euclidean Distance – Understand Visual and conceptual difference](https://www.baeldung.com/cs/euclidean-distance-vs-cosine-similarity)
 
 ---
 
@@ -61,12 +61,12 @@ By the end of this week, you should understand the fundamentals of object detect
 **Key Topics:** TorchVision models, forward hooks, intermediate feature extraction.
 
 **Resources:**
-- [Intro to TorchVision Models – PyTorch Docs]
-- [Extract Features from ResNet in PyTorch – Debugger Cafe, (Understand what a ResNet is first!]
+- [Intro to TorchVision Models – read PyTorch Docs]
+- [Extract Features from ResNet in PyTorch – Debugger Cafe, (Understand what a ResNet is first!](https://debuggercafe.com/visualizing-filters-and-feature-maps-in-convolutional-neural-networks-using-pytorch/)
 
 ---
 
-## Expected Outcomes by the End of Week 1
+## Expected Outcomes by the End of Week 1-2
 
 - Understand the difference between classification and detection.  
 - Explain what a backbone is and why DFOD freezes it.  
