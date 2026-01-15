@@ -25,25 +25,25 @@ def compute_prototypes(memory: Dict[str, np.ndarray]) -> Tuple[np.ndarray, List[
     Prototypes must be computed as mean followed by renormalization.
     """
 
-    # handle empty memory
-    if not memory:
+    
+    if not memory: # handle empty memory
         return np.empty((0,0), dtype=np.float32), []
 
     prototypes_list = []
     class_names = []
 
-    # first sort keys for deterministic ordering
+    # sort keys for deterministic ordering
     for name, vectors in sorted(memory.items()):
 
         # compute mean vectors for each class
         # vector shape: (K, D) -> mean shape: (D,)
         mean_vector = np.mean(vectors, axis=0)
 
-        # normalize mean vector
+        # calculate L2 norm of mean vector
         norm = np.linalg.norm(mean_vector)
 
 
-        # account for norm vector of 0
+        # account for norm vector of 0:
 
         if norm > 0:
             normalized_mean_vector = mean_vector / norm
