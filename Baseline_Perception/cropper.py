@@ -28,4 +28,8 @@ def crop_detections(image: np.ndarray, detections: List[Detection]) -> List[np.n
     No resizing or normalization here. Pure cropping only.
     Crop ordering must match detections ordering.
     """
-    raise NotImplementedError
+    cropped = []
+    for detection in detections:
+        region = detection['box']
+        cropped.append(image[region[0]:(region[2] + 1), region[1]:(region[3] + 1)])
+    return cropped
