@@ -43,14 +43,14 @@ def apply_unknown_rejection(
 
     decisions = []
 
-    assert similarities.ndim == 2, f"Expected 2D array, got {similarities.ndim}D"
+    assert similarities.ndim == 2, f"Expected 2D array, got {similarities.ndim}D" # ensure similarities is 2D
 
     if similarities.size == 0:
         return []
     
     N, C = similarities.shape
 
-    assert len(class_names) == C, f"Mismatch: {len(class_names)} names for {C} columns"
+    assert len(class_names) == C, f"Mismatch: {len(class_names)} names for {C} columns" # ensure length of class names align w/ C
 
     # iterate through each detection in batch
     for i in range(N):
