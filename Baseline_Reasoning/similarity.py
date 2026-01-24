@@ -30,4 +30,41 @@ def cosine_similarity_matrix(
     -----
     Should be vectorized and fast.
     """
-    raise NotImplementedError
+    # check if temperature is valid
+    t = float(temperature)
+    if not np.isfinite(t) or t <= 0.0:
+        raise ValueError(f"temperature must be > 0 and finite, got {temperature}")
+
+    # convert shapes
+    E = np.asarray(embeddings, dtype=np.float32)
+    P = np.asarray(prototypes, dtype=np.float32)
+    # validate shapes
+    if E.ndim != 2:
+        raise ValueError(f"embeddings must be 2D (N, D), got shape={E.shape}")
+    if P.ndim != 2:
+        raise ValueError(f"prototypes must be 2D (C, D), got shape={P.shape}")
+
+    N, D = E.shape
+    C, Dp = P.shape
+    if D != Dp:
+        raise ValueError(f"Dim mismatch: embeddings D={D}, prototypes D={Dp}")
+    if N == 0:
+        raise ValueError("embeddings is empty (N=0)")
+    if C == 0:
+        raise ValueError("prototypes is empty (C=0)")
+
+    # check if values are finite
+    if not np.all(np.isfinite(E)):
+        raise ValueError("embeddings contains NaN/inf")
+    if not np.all(np.isfinite(P)):
+        raise ValueError("prototypes contains NaN/inf")
+
+    # check if rows are normalised
+    e_norms = np.linalg.norm(E, axis=1)
+    p_norms = np.linalg.norm(P, axis=1)
+    if np.any(e_norms < 1e-3) or np.any(p_norms < 1e-3):
+        raise ValueError("Near-zero norm rows found; embeddings/prototypes must be L2-normalized.")
+
+    # cosine = dot product
+    sims = (E @ P.T) / t
+    return sims.astype(np.float32, copy=False)
