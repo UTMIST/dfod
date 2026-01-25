@@ -24,5 +24,8 @@ def load_image(image_path: str) -> np.ndarray:
     This function must be deterministic.
     No resizing here. Keep original resolution.
     """
-    img = Image.open(image_path)
-    return np.asarray(img)
+    img = Image.open(image_path).convert('RGB')
+    arr = np.asarray(img)
+    if arr.dtype != np.uint8:
+        arr = arr.astype(np.uint8)
+    return arr

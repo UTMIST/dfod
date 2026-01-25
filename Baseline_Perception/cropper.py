@@ -31,5 +31,11 @@ def crop_detections(image: np.ndarray, detections: List[Detection]) -> List[np.n
     cropped = []
     for detection in detections:
         region = detection['box']
-        cropped.append(image[region[0]:(region[2] + 1), region[1]:(region[3] + 1)])
+        x1 = max(0, min(int(region[0]), image.shape[1] - 1))
+        y1 = max(0, min(int(region[1]), image.shape[0] - 1))
+        x2 = max(0, min(int(region[2]), image.shape[1] - 1))
+        y2 = max(0, min(int(region[3]), image.shape[0] - 1))
+        if x2 <= x1 or y2 <= y1:
+            continue
+        cropped.append(image[y1:(y2 + 1), x1:(x2 + 1)])
     return cropped
