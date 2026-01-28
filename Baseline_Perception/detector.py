@@ -24,18 +24,10 @@ def _get_model(device: str) -> YOLO:
     # normalize device
     device = device.lower()
 
-    if device == "cpu":
-        return "cpu"
-
     if device == "cuda":
         if not torch.cuda.is_available():
             raise RuntimeError("CUDA requested but not available")
-        return "cuda:0"
-
-    if device.startswith("cuda:"):
-        if not torch.cuda.is_available():
-            raise RuntimeError("CUDA requested but not available")
-        return device
+        device = "cuda:0"
     
     # cache/retrieve model
     if device not in _MODEL_CACHE:
