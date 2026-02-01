@@ -35,7 +35,7 @@ def _get_model(device: str) -> YOLO:
         model.to(device)
         _MODEL_CACHE[device] = model
         
-    return _MODEL_CACHE[device]
+    return _MODEL_CACHE[device], device
 
 
 def run_detector(image: np.ndarray, device: str) -> List[Detection]:
@@ -62,7 +62,7 @@ def run_detector(image: np.ndarray, device: str) -> List[Detection]:
     Postprocessing happens in postprocess_detections.
     """
     
-    model = _get_model(device)
+    model, device = _get_model(device)
     res = model.predict(image, device=device) 
     
     boxes = res[0].boxes.xyxy.cpu().numpy() 
@@ -115,7 +115,7 @@ def postprocess_detections(
     # remove detections under conf_thresh and also by lowest confidence to keep at most max_detections detections
     detections.sort(key=lambda d: d["conf"], reverse=True)
     
-    while len(detections) > max_detections or detections[-1] < conf_thresh:
+    while len(detections) > max_detections or detections[-1]["conf"] < conf_thresh:
         detections.pop()
         
         
