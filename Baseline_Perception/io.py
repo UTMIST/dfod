@@ -1,7 +1,7 @@
 from __future__ import annotations
 from typing import Tuple
 import numpy as np
-
+from PIL import Image
 
 def load_image(image_path: str) -> np.ndarray:
     """
@@ -24,4 +24,8 @@ def load_image(image_path: str) -> np.ndarray:
     This function must be deterministic.
     No resizing here. Keep original resolution.
     """
-    raise NotImplementedError
+    img = Image.open(image_path).convert('RGB')
+    arr = np.asarray(img)
+    if arr.dtype != np.uint8:
+        arr = arr.astype(np.uint8)
+    return arr
