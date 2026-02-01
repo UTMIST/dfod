@@ -2,9 +2,40 @@ from __future__ import annotations
 
 from typing import Dict, List, Tuple
 import numpy as np
+import torch
 from ultralytics import YOLO
 
 Detection = Dict[str, object]
+
+_MODEL_CACHE = {}
+
+
+def _get_model(device: str) -> YOLO:
+    """
+    Helper function to cache and get YOLO model
+
+    Args:
+        device (str): CPU or GPU
+
+    Returns:
+        YOLO: YOLO model object
+    """
+    
+    # normalize device
+    device = device.lower()
+
+    if device == "cuda":
+        if not torch.cuda.is_available():
+            raise RuntimeError("CUDA requested but not available")
+        device = "cuda:0"
+    
+    # cache/retrieve model
+    if device not in _MODEL_CACHE:
+        model = YOLO("yolov8n.pt")
+        model.to(device)
+        _MODEL_CACHE[device] = model
+        
+    return _MODEL_CACHE[device], device
 
 
 def run_detector(image: np.ndarray, device: str) -> List[Detection]:
@@ -31,7 +62,7 @@ def run_detector(image: np.ndarray, device: str) -> List[Detection]:
     Postprocessing happens in postprocess_detections.
     """
     
-    model = YOLO("yolov8n.pt") 
+    model, device = _get_model(device)
     res = model.predict(image, device=device) 
     
     boxes = res[0].boxes.xyxy.cpu().numpy() 
@@ -70,18 +101,22 @@ def postprocess_detections(
     """
     
     for detection in detections:
-        # remove detections under confidence threshold
-        if detection["conf"] < conf_thresh:
-            detections.remove(detection)
-            continue
-        
-        # clip bounding boxes to valid pixel coordinates, assumes x1 < x2, y1 < y2
         x1, y1, x2, y2 = detection["box"]
-        detection["box"] = [max(0, x1), max(0, y1), min(image_shape[1], x2), min(image_shape[0], y2)]
-    
-    # remove detections by lowest confidence to keep at most max_detections detections
-    detections_sorted = sorted(detections, key=lambda d: d["conf"], reverse=True)
-    while len(detections_sorted) > max_detections:
-        detections_sorted.pop()
         
-    return detections_sorted
+        # remove degenerate boxes
+        if x2 <= x1 or y2 <= y1:
+            detection["conf"] = 0 # remove by setting conf to 0 since directly removing causes indexing issues
+            continue
+                
+        # clip bounding boxes to valid pixel coordinates
+        detection["box"] = [max(0, int(x1)), max(0, int(y1)), min(image_shape[1], int(x2)), min(image_shape[0], int(y2))]
+    
+    
+    # remove detections under conf_thresh and also by lowest confidence to keep at most max_detections detections
+    detections.sort(key=lambda d: d["conf"], reverse=True)
+    
+    while len(detections) > max_detections or detections[-1]["conf"] < conf_thresh:
+        detections.pop()
+        
+        
+    return detections
