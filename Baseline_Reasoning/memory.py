@@ -56,7 +56,7 @@ def compute_prototypes(memory: Dict[str, np.ndarray]) -> Tuple[np.ndarray, List[
     
     prototypes = np.stack(prototypes_list, axis=0).astype(np.float32)
 
-    return prototypes, class_names
+    return prototypes, class_names # return prototype vector list, and class names
 
 
 
