@@ -48,10 +48,10 @@ def cosine_similarity_matrix(
     C, Dp = P.shape
     if D != Dp:
         raise ValueError(f"Dim mismatch: embeddings D={D}, prototypes D={Dp}")
-    if N == 0:
-        raise ValueError("embeddings is empty (N=0)")
-    if C == 0:
-        raise ValueError("prototypes is empty (C=0)")
+    
+    if N==0: return np.zeros((0, C), dtype=np.float32)
+    if C==0 :return np.zeros((N, 0), dtype=np.float32)
+
 
     # check if values are finite
     if not np.all(np.isfinite(E)):
