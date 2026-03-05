@@ -86,7 +86,7 @@ def save_memory(memory: Dict[str, np.ndarray], memory_path: str) -> None:
     if not isinstance(memory, dict) or len(memory) == 0:
         raise ValueError("memory must be a non-empty dict[class_name -> (K, D)]")
 
-    class_names = list(memory.keys())
+    class_names = sorted(memory.keys())
     arrays = {}
     D = None
 
