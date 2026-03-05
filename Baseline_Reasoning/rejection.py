@@ -1,122 +1,113 @@
 from __future__ import annotations
-from typing import Dict
+from typing import Dict, List
 import numpy as np
 
 
-def load_memory(memory_path: str) -> Dict[str, np.ndarray]:
+def apply_unknown_rejection(
+    similarities: np.ndarray,
+    class_names: List[str],
+    config: Dict[str, object],
+) -> List[Dict[str, object]]:
+
     """
-    Load prototype memory from disk.
+    Apply unknown-class rejection based on similarity scores.
 
     Parameters
     ----------
-    memory_path : str
-        Path to serialized memory.
+    similarities : np.ndarray
+        Shape (N, C). Higher means more similar.
+    class_names : List[str]
+        Length C list aligned with similarity columns.
+    config : Dict[str, object]
+        Expected keys:
+            - "tau": float
+                Reject if top1 similarity < tau
+            - "margin": float
+                Reject if (top1 - top2) < margin
 
     Returns
     -------
-    memory : Dict[str, np.ndarray]
-        Map class_name -> support embeddings array of shape (K, D).
-        dtype float32, each row L2-normalized.
-
-    Notes
-    -----
-    For Phase 1, support can be small and manually created.
+    decisions : List[Dict[str, object]]
+        One entry per row.
+        Each dict contains:
+            - "label": str or None
+            - "similarity": float (top1)
+            - "unknown": bool
+            - "top1_idx": int
+            - "top2_idx": int
+            - "top2_similarity": float
     """
-    data = np.load(memory_path, allow_pickle=False)
 
-    if "__class_names__" not in data.files:
-        raise ValueError("Invalid memory file: missing '__class_names__'")
+    tau = config.get("tau", 0.5) # set default to 0.5
+    margin = config.get("margin", 0.1)
 
-    class_names = np.asarray(data["__class_names__"])
-    if class_names.ndim != 1:
-        raise ValueError("Invalid memory file: '__class_names__' must be 1D")
+    decisions = []
 
-    dim = None
-    if "__dim__" in data.files:
-        dim = int(np.asarray(data["__dim__"]).item())
+    assert similarities.ndim == 2, f"Expected 2D array, got {similarities.ndim}D" # ensure similarities is 2D
 
-    memory: Dict[str, np.ndarray] = {}
+    if similarities.size == 0:
+        return []
+    
+    N, C = similarities.shape
 
-    for i, name in enumerate(class_names.tolist()):
-        key = f"cls_{i}"
-        if key not in data.files:
-            raise ValueError(f"Invalid memory file: missing '{key}' for class '{name}'")
+    assert len(class_names) == C, f"Mismatch: {len(class_names)} names for {C} columns" # ensure length of class names align w/ C
 
-        X = np.asarray(data[key], dtype=np.float32)
+    # iterate through each detection in batch
+    for i in range(N):
+        row_scores = similarities[i]
 
-        if X.ndim != 2:
-            raise ValueError(f"Class '{name}' embeddings must be 2D (K, D), got shape={X.shape}")
-        if X.shape[0] == 0:
-            raise ValueError(f"Class '{name}' has K=0 embeddings")
-        if dim is not None and X.shape[1] != dim:
-            raise ValueError(f"Dim mismatch for '{name}': expected D={dim}, got D={X.shape[1]}")
-        if not np.all(np.isfinite(X)):
-            raise ValueError(f"Non-finite values found for class '{name}'")
+        # safety check for empty memory(C=0)
+        if C == 0:
+            decisions.append({
+                "label":"unknown",
+                "similarity":0.0,
+                "unknown": True,
+                "top1_idx": -1,
+                "top2_idx": -1,
+                "top2_similarity": 0.0
+            })
 
-        norms = np.linalg.norm(X, axis=1, keepdims=True)
-        if not np.all(np.isfinite(norms)):
-            raise ValueError(f"Non-finite norms encountered for class '{name}'")
-        norms = np.maximum(norms, 1e-6)
-        X = X / norms
+            continue
+        
+        # find top 1 and top 2
+        if C == 1:
+            # handle case where only one class exists, margin is impossible in this case
+            top1_idx = 0
+            top2_idx = -1
+            top1_sim = float(row_scores[0])
+            top2_sim = -1.0 # indicator value
+        
+        else:
+            # sort indices by score ascending and take last two
+            sorted_indices = np.argsort(row_scores) # array of sorted indices
 
-        memory[str(name)] = X.astype(np.float32, copy=False)
+            top1_idx = sorted_indices[-1] # top score index
+            top2_idx = sorted_indices[-2] # second highest score index
 
-    if len(memory) == 0:
-        raise ValueError("Loaded memory is empty")
+            top1_sim = float(row_scores[top1_idx]) # top similarity score
+            top2_sim = float(row_scores[top2_idx]) # second highest similarity score
 
-    return memory
+        
+        # apply rejection logic
+        is_unknown = False
 
+        # first rule: absolute threshold
+        if top1_sim < tau:
+            is_unknown = True
+        
+        # if margin smaller than margin parameter, mark conclusion as unknown 
+        elif C > 1 and (top1_sim - top2_sim) < margin:
+            is_unknown = True
+        
+        label = "unknown" if is_unknown else class_names[top1_idx] # set label
 
+        decisions.append({
+            "label":  label,
+            "similarity": top1_sim,
+            "unknown": is_unknown,
+            "top1_idx": int(top1_idx),
+            "top2_idx":int(top2_idx),
+            "top2_similarity": top2_sim
+        })
 
-def save_memory(memory: Dict[str, np.ndarray], memory_path: str) -> None:
-    """
-    Save prototype memory to disk.
-
-    Parameters
-    ----------
-    memory : Dict[str, np.ndarray]
-        Map class_name -> (K, D) float32 array.
-    memory_path : str
-        Output path.
-
-    Notes
-    -----
-    Implementation is open. Could be npz, pickle, json+bin, etc.
-    """
-    if not isinstance(memory, dict) or len(memory) == 0:
-        raise ValueError("memory must be a non-empty dict[class_name -> (K, D)]")
-
-    class_names = sorted(memory.keys())
-    arrays = {}
-    D = None
-
-    for i, name in enumerate(class_names):
-        X = np.asarray(memory[name], dtype=np.float32)
-
-        if X.ndim != 2:
-            raise ValueError(f"Memory for '{name}' must be 2D (K, D), got shape={X.shape}")
-        if X.shape[0] == 0:
-            raise ValueError(f"Memory for '{name}' has K=0 embeddings")
-        if not np.all(np.isfinite(X)):
-            raise ValueError(f"Non-finite values found for class '{name}'")
-
-        if D is None:
-            D = int(X.shape[1])
-        elif X.shape[1] != D:
-            raise ValueError(f"Dim mismatch: class '{name}' has D={X.shape[1]}, expected {D}")
-
-        norms = np.linalg.norm(X, axis=1, keepdims=True)
-        if not np.all(np.isfinite(norms)):
-            raise ValueError(f"Non-finite norms encountered for class '{name}'")
-        norms = np.maximum(norms, 1e-6)
-        X = X / norms
-
-        arrays[f"cls_{i}"] = X.astype(np.float32, copy=False)
-
-    meta = {
-        "__version__": np.array(1, dtype=np.int32),
-        "__dim__": np.array(D, dtype=np.int32),
-        "__class_names__": np.array(class_names, dtype=str),
-    }
-
-    np.savez_compressed(memory_path, **meta, **arrays)
+    return decisions
