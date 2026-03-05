@@ -7,35 +7,27 @@ from ultralytics import YOLO
 
 Detection = Dict[str, object]
 
-_MODEL_CACHE = {}
+_MODEL_CACHE: Dict[str, YOLO] = {}
 
 
-def _get_model(device: str) -> YOLO:
+def _normalize_device(device: str) -> object:
+    """Normalize device string for Ultralytics.
+
+    Accepts 'cpu' or 'cuda'. Returns 'cpu' or GPU index 0.
     """
-    Helper function to cache and get YOLO model
-
-    Args:
-        device (str): CPU or GPU
-
-    Returns:
-        YOLO: YOLO model object
-    """
-    
-    # normalize device
-    device = device.lower()
-
-    if device == "cuda":
+    d = (device or "cpu").lower().strip()
+    if d == "cuda":
         if not torch.cuda.is_available():
             raise RuntimeError("CUDA requested but not available")
-        device = "cuda:0"
-    
-    # cache/retrieve model
-    if device not in _MODEL_CACHE:
-        model = YOLO("yolov8n.pt")
-        model.to(device)
-        _MODEL_CACHE[device] = model
-        
-    return _MODEL_CACHE[device], device
+        return 0  # Ultralytics expects GPU index for CUDA
+    return "cpu"
+
+
+def _get_model() -> YOLO:
+    """Cache and return a YOLOv8n model instance."""
+    if "yolov8n" not in _MODEL_CACHE:
+        _MODEL_CACHE["yolov8n"] = YOLO("yolov8n.pt")
+    return _MODEL_CACHE["yolov8n"]
 
 
 def run_detector(image: np.ndarray, device: str) -> List[Detection]:
@@ -62,14 +54,17 @@ def run_detector(image: np.ndarray, device: str) -> List[Detection]:
     Postprocessing happens in postprocess_detections.
     """
     
-    model, device = _get_model(device)
-    res = model.predict(image, device=device) 
-    
-    boxes = res[0].boxes.xyxy.cpu().numpy() 
+    model = _get_model()
+    ul_device = _normalize_device(device)
+    res = model.predict(image, device=ul_device, verbose=False)
+
+    boxes = res[0].boxes.xyxy.cpu().numpy()
     confs = res[0].boxes.conf.cpu().numpy()
-    
-    return [{"box": [int(x1), int(y1), int(x2), int(y2)], "conf": float(c)}
-    for (x1, y1, x2, y2), c in zip(boxes, confs)]
+
+    return [
+        {"box": [int(x1), int(y1), int(x2), int(y2)], "conf": float(c)}
+        for (x1, y1, x2, y2), c in zip(boxes, confs)
+    ]
 
 
 def postprocess_detections(
@@ -98,25 +93,39 @@ def postprocess_detections(
         Cleaned detections, sorted in descending confidence.
         Boxes clipped to image bounds.
         Degenerate boxes removed.
+
+    Notes
+    -----
+    This function uses the exclusive box convention.
+    Boxes follow the exclusive convention: [x1, y1, x2, y2] where x2 and y2 are exclusive.
     """
     
-    for detection in detections:
-        x1, y1, x2, y2 = detection["box"]
-        
-        # remove degenerate boxes
-        if x2 <= x1 or y2 <= y1:
-            detection["conf"] = 0 # remove by setting conf to 0 since directly removing causes indexing issues
+    H, W = int(image_shape[0]), int(image_shape[1])
+
+    cleaned: List[Detection] = []
+    for d in detections:
+        conf = float(d.get("conf", 0.0))
+        if conf < conf_thresh:
             continue
-                
-        # clip bounding boxes to valid pixel coordinates
-        detection["box"] = [max(0, int(x1)), max(0, int(y1)), min(image_shape[1], int(x2)), min(image_shape[0], int(y2))]
-    
-    
-    # remove detections under conf_thresh and also by lowest confidence to keep at most max_detections detections
-    detections.sort(key=lambda d: d["conf"], reverse=True)
-    
-    while len(detections) > max_detections or detections[-1]["conf"] < conf_thresh:
-        detections.pop()
-        
-        
-    return detections
+
+        box = d.get("box")
+        if not isinstance(box, (list, tuple)) or len(box) != 4:
+            continue
+
+        x1, y1, x2, y2 = box
+
+        # Cast to int and clip to bounds for exclusive slicing.
+        # x in [0, W], y in [0, H]
+        x1 = max(0, min(int(x1), W))
+        y1 = max(0, min(int(y1), H))
+        x2 = max(0, min(int(x2), W))
+        y2 = max(0, min(int(y2), H))
+
+        # Drop degenerate boxes after clipping
+        if x2 <= x1 or y2 <= y1:
+            continue
+
+        cleaned.append({"box": [x1, y1, x2, y2], "conf": conf})
+
+    cleaned.sort(key=lambda dd: dd["conf"], reverse=True)
+    return cleaned[:max_detections]

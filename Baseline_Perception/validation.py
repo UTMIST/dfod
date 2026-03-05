@@ -24,13 +24,14 @@ def validate_outputs(detections: List[Detection], embeddings: np.ndarray) -> Non
     ------
     AssertionError if any invariant fails.
     """
-    raise NotImplementedError
+    validate(detections, embeddings)
+    return None
 
 # IMPLEMENTED VALIDATION
 class ValidationError(Exception):
     pass
 
-def validate(detections, embeddings, tol=1e-3):
+def validate(detections: List[Detection], embeddings: np.ndarray, tol: float = 1e-3) -> None:
     # Alligning Detection and Embedding Counts
     if len(detections) != embeddings.shape[0]:
         raise ValidationError(f"Count mismatch: {len(detections)} detections vs {embeddings.shape[0]} embeddings")
@@ -50,14 +51,18 @@ def validate(detections, embeddings, tol=1e-3):
     if D <= 0:
         raise ValidationError(f"Embedding dimension must be > 0, got {D}")
 
+    if not np.all(np.isfinite(embeddings)):
+        raise ValidationError("Embeddings contain NaN or inf")
+
     # Check if L2 Normalization applied properly
     norms = np.linalg.norm(embeddings, axis=1)
-    for i, n in enumerate(norms):
-        if not np.isfinite(n):
-            raise ValidationError(f"Embedding[{i}] has non-finite norm: {n}")
-
-        if abs(n - 1.0) > tol:
-            raise ValidationError(f"Embedding[{i}] norm is {n}, not within tolerance of 1.0 ± {tol}")
+    if not np.all(np.isfinite(norms)):
+        raise ValidationError("One or more embedding norms are non-finite")
+    if not np.all(np.abs(norms - 1.0) <= tol):
+        bad_idx = int(np.where(np.abs(norms - 1.0) > tol)[0][0])
+        raise ValidationError(
+            f"Embedding[{bad_idx}] norm is {float(norms[bad_idx])}, not within tolerance of 1.0 ± {tol}"
+        )
 
     # Detection Validation
     # --------------------
@@ -66,5 +71,31 @@ def validate(detections, embeddings, tol=1e-3):
     and proper config/formatting
     etc.
     '''
+    for i, d in enumerate(detections):
+        if not isinstance(d, dict):
+            raise ValidationError(f"Detection[{i}] must be a dict, got {type(d)}")
+        if "box" not in d or "conf" not in d:
+            raise ValidationError(f"Detection[{i}] must contain keys 'box' and 'conf'")
 
-    return True # If all cases passed
+        box = d["box"]
+        conf = d["conf"]
+
+        # Confidence
+        try:
+            conf_f = float(conf)
+        except Exception:
+            raise ValidationError(f"Detection[{i}]['conf'] must be a float, got {conf}")
+        if not (0.0 <= conf_f <= 1.0):
+            raise ValidationError(f"Detection[{i}]['conf'] out of range [0,1]: {conf_f}")
+
+        # Box
+        if not isinstance(box, (list, tuple)) or len(box) != 4:
+            raise ValidationError(f"Detection[{i}]['box'] must be a length-4 list [x1,y1,x2,y2], got {box}")
+        try:
+            x1, y1, x2, y2 = [int(v) for v in box]
+        except Exception:
+            raise ValidationError(f"Detection[{i}]['box'] must contain integer coordinates, got {box}")
+
+        # Exclusive convention invariant: x2 > x1 and y2 > y1
+        if x2 <= x1 or y2 <= y1:
+            raise ValidationError(f"Detection[{i}] has degenerate box: {box}")
