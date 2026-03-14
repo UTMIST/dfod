@@ -26,10 +26,12 @@ def _normalize_device(device: str) -> object:
 
 def _get_model(model_name: str) -> Any:
     """Cache and return a model instance."""
-    if model_name == "yolov8n" and model_name not in _MODEL_CACHE:
-        _MODEL_CACHE["yolov8n"] = YOLO("yolov8n.pt")
-    elif model_name == "fasterrcnn_resnet50_fpn" and model_name not in _MODEL_CACHE:
-        _MODEL_CACHE["fasterrcnn_resnet50_fpn"] = fasterrcnn_resnet50_fpn(pretrained=True).eval()
+    if model_name == "yolov8n"
+        if model_name not in _MODEL_CACHE:
+            _MODEL_CACHE["yolov8n"] = YOLO("yolov8n.pt")
+    elif model_name == "fasterrcnn_resnet50_fpn" 
+        if model_name not in _MODEL_CACHE:
+            _MODEL_CACHE["fasterrcnn_resnet50_fpn"] = fasterrcnn_resnet50_fpn(pretrained=True).eval()
     else:
         raise ValueError(f"Unsupported model name: {model_name}")
     
