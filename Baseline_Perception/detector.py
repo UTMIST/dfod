@@ -8,7 +8,7 @@ from torchvision.models.detection import fasterrcnn_resnet50_fpn
 
 Detection = Dict[str, object]
 
-_MODEL_CACHE: Dict[str, YOLO] = {}
+_MODEL_CACHE: Dict[str, object] = {}
 
 
 def _normalize_device(device: str) -> object:
