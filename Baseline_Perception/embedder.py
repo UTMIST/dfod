@@ -33,12 +33,17 @@ def _build_default_backbone() -> torch.nn.Module:
     return backbone
 
 
-def _get_embedder(device: str, image_size: int = 224) -> "Embedder":
+def _get_embedder(device: str, image_size: int = 224, use_adapter: bool = True) -> "Embedder":
     d = _normalize_device(device)
-    key = f"{d}:{image_size}"
+    key = f"{d}:{image_size}:adapter={use_adapter}"
     if key not in _EMBEDDER_CACHE:
         backbone = _build_default_backbone()
-        _EMBEDDER_CACHE[key] = Embedder(backbone=backbone, image_size=image_size, device=d)
+        _EMBEDDER_CACHE[key] = Embedder(
+            backbone=backbone, 
+            image_size=image_size, 
+            device=d, 
+            use_adapter=use_adapter
+        )
     return _EMBEDDER_CACHE[key]
 
 
@@ -81,7 +86,8 @@ def extract_embeddings(crops: List[np.ndarray], device: str) -> np.ndarray:
             c = c.astype(np.uint8, copy=False)
         clean_crops.append(c)
 
-    emb = _get_embedder(device=device, image_size=224)
+    # Note: use_adapter=True is enabled here by default
+    emb = _get_embedder(device=device, image_size=224, use_adapter=True)
     out = emb.embed(clean_crops)
 
     # Ensure float32 and 2D.
@@ -96,13 +102,40 @@ def extract_embeddings(crops: List[np.ndarray], device: str) -> np.ndarray:
 
     return out.astype(np.float32, copy=False)
 
-# IMPLEMENTED EMBEDDER
+
+# --- LIGHTWEIGHT ADAPTER MODULE ---
+class BottleneckAdapter(nn.Module):
+    """
+    A lightweight residual bottleneck layer. 
+    Projects 2048-dim features down to a bottleneck, then back up.
+    """
+    def __init__(self, feature_dim=2048, bottleneck_dim=256):
+        super().__init__()
+        self.down = nn.Linear(feature_dim, bottleneck_dim, bias=False)
+        self.act = nn.ReLU()
+        self.up = nn.Linear(bottleneck_dim, feature_dim, bias=False)
+        
+        # Initialize `up` weights to zero. 
+        # This ensures that initially: adapter(x) = 0, so x + adapter(x) = x.
+        # It starts as a pure identity mapping to prevent catastrophic forgetting.
+        nn.init.normal_(self.down.weight, std=0.01)
+        nn.init.zeros_(self.up.weight)
+
+    def forward(self, x):
+        residual = x
+        out = self.down(x)
+        out = self.act(out)
+        out = self.up(out)
+        return residual + out
+
+
+# --- EMBEDDER CLASS WITH LIGHTWEIGHT ADAPTER OPTION ---
 class Embedder:
-    def __init__(self, backbone, image_size=224, device="cuda"):
+    def __init__(self, backbone, image_size=224, device="cuda", use_adapter=True):
         self.backbone = backbone.to(device)
         self.backbone.eval()
 
-        # Freeze the weights
+        # Completely freeze the ResNet backbone
         for param in self.backbone.parameters():
             param.requires_grad_(False)
 
@@ -111,6 +144,14 @@ class Embedder:
 
         self.mean = torch.tensor([0.485, 0.456, 0.406], device=device).view(1,3,1,1)
         self.std = torch.tensor([0.229, 0.224, 0.225], device=device).view(1,3,1,1)
+        
+        # Initialize the Adapter
+        self.use_adapter = use_adapter
+        if self.use_adapter:
+            # ResNet50 outputs 2048-dimensional features
+            self.adapter = BottleneckAdapter(feature_dim=2048, bottleneck_dim=256).to(device)
+        else:
+            self.adapter = None
 
     def _preprocess(self, crops):
         process_crops = []
@@ -141,10 +182,55 @@ class Embedder:
             if embeddings.ndim == 4:
                 # Global average pool if a conv feature map accidentally comes out.
                 embeddings = embeddings.mean(dim=(2, 3))
+                
+        # Forward pass through Adapter (if enabled)
+        if self.use_adapter and self.adapter is not None:
+            self.adapter.eval() # Ensure eval mode during inference
+            with torch.no_grad():
+                embeddings = self.adapter(embeddings)
 
-        # L2 Normalization (along embedding row)
+        # L2 Normalization along embedding row
         embeddings = embeddings / (embeddings.norm(dim=1, keepdim=True) + 1e-8)
 
         # For CPU use
         np_embeddings = embeddings.cpu().numpy().astype(np.float32)
         return np_embeddings
+
+    def finetune_adapter(self, support_crops: List[np.ndarray], target_embeddings: torch.Tensor, epochs: int = 10, lr: float = 1e-3):
+        """
+        Fast training loop. Updates ONLY the adapter weights using 
+        pseudo-labeled crops while the backbone stays frozen.
+        """
+        if not self.use_adapter or self.adapter is None:
+            raise ValueError("Adapter is not enabled.")
+            
+        self.adapter.train()
+        optimizer = torch.optim.Adam(self.adapter.parameters(), lr=lr)
+        criterion = nn.CosineEmbeddingLoss()
+        
+        batch = self._preprocess(support_crops)
+        
+        # Run the frozen backbone once (features don't change)
+        with torch.no_grad():
+            base_embeddings = self.backbone(batch)
+            if base_embeddings.ndim == 4:
+                base_embeddings = base_embeddings.mean(dim=(2, 3))
+                
+        # Target for CosineLoss (1 means we want adapted features to align with target prototypes)
+        y = torch.ones(len(support_crops)).to(self.device)
+        target_embeddings = target_embeddings.to(self.device)
+
+        for epoch in range(epochs):
+            optimizer.zero_grad()
+            
+            # Forward pass through adapter
+            adapted_embeddings = self.adapter(base_embeddings)
+            adapted_embeddings = adapted_embeddings / (adapted_embeddings.norm(dim=1, keepdim=True) + 1e-8)
+            
+            # Compute loss against the stored prototypes
+            loss = criterion(adapted_embeddings, target_embeddings, y)
+            
+            loss.backward()
+            optimizer.step()
+            
+        self.adapter.eval()
