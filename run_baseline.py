@@ -4,7 +4,7 @@ import numpy as np
 from Baseline_Perception.Main_perception import run_perception
 from Baseline_Reasoning.Main_reasoning import run_reasoning
 
-QUERY_IMAGE = "/Users/Abhinn/Downloads/train/254_pug, pug-dog/000_2000.jpg" #we can use any image
+QUERY_IMAGE = "C:\\Users\\danel\\Documents\\2025-26\\UTMIST\\Pug_portrait.jpg" #we can use any image
 MEMORY_PATH = "memory.npz"
 
 config = {
