@@ -1,13 +1,14 @@
 from __future__ import annotations
 
-from typing import Dict, List, Tuple
+from typing import Any, Dict, List, Tuple
 import numpy as np
 import torch
 from ultralytics import YOLO
+from torchvision.models.detection import fasterrcnn_resnet50_fpn
 
 Detection = Dict[str, object]
 
-_MODEL_CACHE: Dict[str, YOLO] = {}
+_MODEL_CACHE: Dict[str, object] = {}
 
 
 def _normalize_device(device: str) -> object:
@@ -19,15 +20,22 @@ def _normalize_device(device: str) -> object:
     if d == "cuda":
         if not torch.cuda.is_available():
             raise RuntimeError("CUDA requested but not available")
-        return 0  # Ultralytics expects GPU index for CUDA
+        return 0  # ultralytics expects GPU index for CUDA
     return "cpu"
 
 
-def _get_model() -> YOLO:
-    """Cache and return a YOLOv8n model instance."""
-    if "yolov8n" not in _MODEL_CACHE:
-        _MODEL_CACHE["yolov8n"] = YOLO("yolov8n.pt")
-    return _MODEL_CACHE["yolov8n"]
+def _get_model(model_name: str) -> Any:
+    """Cache and return a model instance."""
+    if model_name == "yolov8n":
+        if model_name not in _MODEL_CACHE:
+            _MODEL_CACHE["yolov8n"] = YOLO("yolov8n.pt")
+    elif model_name == "fasterrcnn_resnet50_fpn":
+        if model_name not in _MODEL_CACHE:
+            _MODEL_CACHE["fasterrcnn_resnet50_fpn"] = fasterrcnn_resnet50_fpn(pretrained=True).eval()
+    else:
+        raise ValueError(f"Unsupported model name: {model_name}")
+    
+    return _MODEL_CACHE.get(model_name)
 
 
 def run_detector(image: np.ndarray, device: str) -> List[Detection]:
@@ -54,7 +62,7 @@ def run_detector(image: np.ndarray, device: str) -> List[Detection]:
     Postprocessing happens in postprocess_detections.
     """
     
-    model = _get_model()
+    model = _get_model("yolov8n")
     ul_device = _normalize_device(device)
     res = model.predict(image, device=ul_device, verbose=False)
 
@@ -129,3 +137,60 @@ def postprocess_detections(
 
     cleaned.sort(key=lambda dd: dd["conf"], reverse=True)
     return cleaned[:max_detections]
+
+
+
+### OBJECTNESS DETECTION CODE
+def run_detector1(image: torch.Tensor, device: str) -> List[Detection]:
+    """
+    Run a pretrained detector on an RGB image.
+
+    Parameters
+    ----------
+    image : torch.Tensor
+        Shape (3, H, W), dtype torch.float32, RGB.
+    device : str
+        "cpu" or "cuda".
+
+    Returns
+    -------
+    detections : List[Detection]
+        Each dict contains:
+            - "box": List[int] length 4 [x1, y1, x2, y2]
+            - "conf": float in [0, 1]
+
+    Notes
+    -----
+    This function should return raw detector outputs with minimal filtering.
+    Postprocessing happens in postprocess_detections.
+    """
+    
+    model = _get_model("fasterrcnn_resnet50_fpn")
+    ul_device = _normalize_device(device)
+    res = model([image.to(ul_device)])
+
+    boxes = res[0]['boxes'].cpu().detach().numpy()
+    confs = res[0]['scores'].cpu().detach().numpy()
+
+    return [
+        {"box": [int(x1), int(y1), int(x2), int(y2)], "conf": float(c)}
+        for (x1, y1, x2, y2), c in zip(boxes, confs)
+    ]
+
+
+if __name__ == "__main__":
+    import cv2
+
+    img = cv2.imread("Baseline_Perception/test.jpg")
+    img_rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+    img_tensor = torch.from_numpy(img_rgb).permute(2, 0, 1).float()
+
+    # test both detectors
+    raw_dets_yolo = run_detector("Baseline_Perception/test.jpg", device="cpu")
+    print("Raw detections:", raw_dets_yolo)
+
+    raw_dets_rpn = run_detector1(img_tensor, device="cpu")
+    print("Raw detections:", raw_dets_rpn)
+
+    print("Filtered yolo detections:", postprocess_detections(raw_dets_yolo, img_rgb.shape, conf_thresh=0.5, max_detections=10))
+    print("Filtered rpn detections:", postprocess_detections(raw_dets_rpn, img_rgb.shape, conf_thresh=0.5, max_detections=10))

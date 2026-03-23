@@ -1,59 +1,85 @@
+# changed from cosine similarity to mahalanobis distance scoring
+#
+# the old version computed cosine similarity (dot product of
+# l2-normalized vectors) which treats all 2048 embedding
+# dimensions equally. a mismatch in any dimension counts the
+# same as a mismatch in any other.
+#
+# the new version computes a log-likelihood score under each
+# class's diagonal gaussian distribution. this means dimensions
+# where a class is tightly clustered (low variance) get more
+# weight than dimensions where the class is spread out.
+#
+# the score also includes a log-determinant term so that classes
+# with very high variance (claiming lots of space) get a slight
+# penalty. this helps rejection since diffuse classes wont
+# dominate just because they are spread everywhere.
+#
+# score formula for (embedding i, class j):
+#   -0.5 * sum_d [(e_id - mu_jd)^2 / var_jd + log(var_jd)]
+#
+# higher score = embedding is more likely under that class.
+
 from __future__ import annotations
 import numpy as np
 
 
-def cosine_similarity_matrix(
+def mahalanobis_score_matrix(
     embeddings: np.ndarray,
-    prototypes: np.ndarray,
-    temperature: float = 1.0,
+    means: np.ndarray,
+    variances: np.ndarray,
 ) -> np.ndarray:
     """
-    Compute cosine similarity matrix between embeddings and prototypes.
+    Compute log-likelihood scores under diagonal gaussians.
 
-    Parameters
-    ----------
+    Parameters:
+    
     embeddings : np.ndarray
-        Shape (N, D), float32, L2-normalized per row.
-    prototypes : np.ndarray
-        Shape (C, D), float32, L2-normalized per row.
-    temperature : float
-        Temperature scaling. Similarities are divided by temperature.
-        Must be > 0.
+        Shape (N, D), query embeddings.
+    means : np.ndarray
+        Shape (C, D), per-class mean vectors.
+    variances : np.ndarray
+        Shape (C, D), per-class diagonal variances. must be > 0.
 
-    Returns
-    -------
-    sims : np.ndarray
-        Shape (N, C), float32.
-        sims[i, j] = (embeddings[i] dot prototypes[j]) / temperature
+    Returns:
 
-    Notes
-    -----
-    Should be vectorized and fast.
+    scores : np.ndarray
+        Shape (N, C), float32. higher = more likely under that class.
     """
-    # check if temperature is valid
-    t = float(temperature)
-    if not np.isfinite(t) or t <= 0.0:
-        raise ValueError(f"temperature must be > 0 and finite, got {temperature}")
 
-    # convert shapes
+    # cast all inputs to float32
     E = np.asarray(embeddings, dtype=np.float32)
-    P = np.asarray(prototypes, dtype=np.float32)
-    # validate shapes
+    M = np.asarray(means, dtype=np.float32)
+    V = np.asarray(variances, dtype=np.float32)
+
+    # validate that all inputs are 2d matrices
     if E.ndim != 2:
         raise ValueError(f"embeddings must be 2D (N, D), got shape={E.shape}")
-    if P.ndim != 2:
-        raise ValueError(f"prototypes must be 2D (C, D), got shape={P.shape}")
+    if M.ndim != 2:
+        raise ValueError(f"means must be 2D (C, D), got shape={M.shape}")
+    if V.ndim != 2:
+        raise ValueError(f"variances must be 2D (C, D), got shape={V.shape}")
 
+    # unpack dimensions
     N, D = E.shape
-    C, Dp = P.shape
-    if D != Dp:
-        raise ValueError(f"Dim mismatch: embeddings D={D}, prototypes D={Dp}")
-    
-    if N==0: return np.zeros((0, C), dtype=np.float32)
-    if C==0 :return np.zeros((N, 0), dtype=np.float32)
+    C, Dm = M.shape
+    Cv, Dv = V.shape
 
+    # check that embedding dimensions match across all inputs
+    if D != Dm:
+        raise ValueError(f"dim mismatch: embeddings D={D}, means D={Dm}")
+    # check that means and variances have identical shape
+    if C != Cv or D != Dv:
+        raise ValueError(f"shape mismatch: means {M.shape} vs variances {V.shape}")
 
-    # check if values are finite
+    # edge case: no query embeddings
+    if N == 0:
+        return np.zeros((0, C), dtype=np.float32)
+    # edge case: no classes in memory
+    if C == 0:
+        return np.zeros((N, 0), dtype=np.float32)
+
+    # sanity check: no nans or infs allowed
     if not np.all(np.isfinite(E)):
         raise ValueError("embeddings contains NaN/inf")
     if not np.all(np.isfinite(P)):
