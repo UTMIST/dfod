@@ -107,3 +107,32 @@ def run_reasoning(
 
     # format into the stable output schema expected by downstream code
     return format_results(decisions=decisions)
+
+def run_reasoning_detailed(
+    embeddings: np.ndarray,
+    memory_path: str,
+    config: Dict[str, object],
+):
+    """
+    Same as run_reasoning, but also returns internal decisions and similarity matrix
+    for dynamic prototype updating.
+    """
+    memory = load_memory(memory_path=memory_path)
+
+    prototypes, class_names = compute_prototypes(memory=memory)
+
+    temperature = float(config.get("temperature", 1.0))
+    sims = cosine_similarity_matrix(
+        embeddings=embeddings,
+        prototypes=prototypes,
+        temperature=temperature,
+    )
+
+    decisions = apply_unknown_rejection(
+        similarities=sims,
+        class_names=class_names,
+        config=config,
+    )
+
+    formatted = format_results(decisions=decisions)
+    return formatted, decisions, sims, class_names
