@@ -221,3 +221,15 @@ evaluation_runs/
 
 # misc
 __pycache__/
+
+support/
+calibration_images/
+test_images/
+test_images_backup_*/
+evaluation_runs/
+
+*.npy
+*.npz
+*.pt
+*.json
+*.csv
