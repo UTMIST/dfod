@@ -1,15 +1,25 @@
 import json
+import os
+
 import numpy as np
+
 from Baseline_Perception.Main_perception import run_perception
 
-IMAGE_PATH = "C:\\Users\\danel\\Documents\\2025-26\\UTMIST\\Pug_portrait.jpg" #any img can be used.
 
-dets, embs = run_perception(image_path=IMAGE_PATH, device="cpu", conf_thresh=0.25, max_detections=20)
+IMAGE_PATH = os.environ.get("DFOD_SMOKE_IMAGE", "support/Pug/001_9895.jpg")
 
-with open("boxes.json", "w") as f:
-    json.dump(dets, f, indent=2)
+detections, embeddings = run_perception(
+    image_path=IMAGE_PATH,
+    device="cpu",
+    conf_thresh=0.25,
+    max_detections=20,
+)
 
-np.save("embeddings.npy", embs)
+with open("boxes.json", "w", encoding="utf-8") as handle:
+    json.dump(detections, handle, indent=2)
+
+np.save("embeddings.npy", embeddings)
 
 print("Saved boxes.json and embeddings.npy")
-print("N:", len(dets), "D:", embs.shape[1] if embs.ndim == 2 else None)
+print("N:", len(detections), "D:", embeddings.shape[1] if embeddings.ndim == 2 else None)
+

@@ -205,3 +205,19 @@ cython_debug/
 marimo/_static/
 marimo/_lsp/
 __marimo__/
+
+# data
+calibration_images/
+test_images/
+test_images_backup_*/
+evaluation_runs/
+
+# artifacts
+*.npy
+*.npz
+*.pt
+*.json
+*.csv
+
+# misc
+__pycache__/

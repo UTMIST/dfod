@@ -1,138 +1,149 @@
-# changed from point prototype + cosine pipeline to distributional
-# prototype + mahalanobis pipeline
-#
-# the old version computed a single mean per class, used cosine
-# similarity to score embeddings, and applied fixed tau/margin
-# rejection. this version uses diagonal gaussian prototypes
-# (mean + variance per class), mahalanobis-based log-likelihood
-# scoring, and likelihood-based rejection.
-#
-# the serialization and formatting modules are unchanged. the
-# distributional parameters are computed at runtime from the raw
-# support embeddings stored in memory.npz.
-
 """
-DFOD: distributional prototype reasoning
-
-consumes:
-- embeddings from perception: (N, D), float32, l2-normalized
-
-produces:
-- per-embedding decisions using distributional prototypes
-- unknown rejection using log-likelihood thresholds
-
-all heavy logic lives in the module files in this package.
+DFOD reasoning with weighted multimodal memory, unified score spaces,
+optional metric fusion, and calibration-aware rejection.
 """
 
 from __future__ import annotations
 
-from typing import Dict, List
+from typing import Any, Dict, List, Tuple
+
 import numpy as np
 
-# load raw support embeddings from disk (unchanged from baseline)
-from Baseline_Reasoning.serialization import load_memory
-# compute gaussian prototypes (mean + variance) from support embeddings
-from Baseline_Reasoning.memory import compute_distributional_prototypes
-# compute log-likelihood scores via mahalanobis distance
-from Baseline_Reasoning.similarity import mahalanobis_score_matrix
-# apply unknown rejection on log-likelihood scores
-from Baseline_Reasoning.rejection import apply_unknown_rejection
-# format decisions into stable output schema (unchanged from baseline)
+from dfod_config import normalize_config
+from Baseline_Reasoning.calibration import resolve_calibration
 from Baseline_Reasoning.formatting import format_results
+from Baseline_Reasoning.memory import build_memory_bank
+from Baseline_Reasoning.rejection import apply_unknown_rejection
+from Baseline_Reasoning.serialization import MemoryBundle, load_memory_bundle
+from Baseline_Reasoning.similarity import compute_metric_score_details, fuse_metric_probabilities
+
+
+def _finalize_scores(
+    embeddings: np.ndarray,
+    memory_bank: Dict[str, Any],
+    config: Dict[str, Any],
+) -> Tuple[np.ndarray, Dict[str, Dict[str, np.ndarray]], Dict[str, Any]]:
+    metrics = config["reasoning"]["metrics"]
+    details = compute_metric_score_details(
+        embeddings=embeddings,
+        memory_bank=memory_bank,
+        metrics=metrics,
+    )
+
+    reasoning_cfg = config["reasoning"]
+    primary_metric = str(reasoning_cfg["primary_metric"]).strip().lower()
+    if reasoning_cfg.get("enable_metric_fusion", False) and len(details) > 1:
+        final_scores = fuse_metric_probabilities(
+            metric_details=details,
+            metric_weights=reasoning_cfg.get("metric_weights", {}),
+            temperature=float(reasoning_cfg.get("softmax_temperature", 1.0)),
+        )
+        provenance = {
+            "score_metric": "fused",
+            "primary_metric": primary_metric,
+            "best_mode_indices": details[primary_metric]["best_mode_indices"],
+        }
+    else:
+        final_scores = details[primary_metric]["class_scores"]
+        provenance = {
+            "score_metric": primary_metric,
+            "primary_metric": primary_metric,
+            "best_mode_indices": details[primary_metric]["best_mode_indices"],
+        }
+    return final_scores.astype(np.float32, copy=False), details, provenance
 
 
 def run_reasoning(
     embeddings: np.ndarray,
     memory_path: str,
-    config: Dict[str, object],
+    config: Dict[str, object] | None = None,
 ) -> List[Dict[str, object]]:
-    """
-    Run distributional prototype reasoning on a batch of embeddings.
-
-    Parameters
-    ----------
-    embeddings : np.ndarray
-        Shape (N, D), dtype float32.
-        Must be L2-normalized per row.
-    memory_path : str
-        Path to serialized memory on disk.
-    config : Dict[str, object]
-        Expected keys:
-            - "ll_threshold": float
-                log-likelihood threshold for unknown rejection.
-            - "ll_margin": float
-                minimum gap between top-1 and top-2 log-likelihoods.
-            - "alpha": float (optional, default 0.3)
-                blend weight for per-class vs shared variance.
-            - "variance_floor": float (optional, default 1e-4)
-                minimum variance to prevent numerical issues.
-
-    Returns
-    -------
-    results : List[Dict[str, object]]
-        One dict per row in embeddings, in order.
-        Each dict contains:
-            - "label": str or None
-            - "similarity": float (log-likelihood score)
-            - "unknown": bool
-    """
-
-    # load raw support embeddings from disk into class_name -> (K, D) dict
-    memory = load_memory(memory_path=memory_path)
-
-    # pull distributional config params from config dict with defaults
-    alpha = float(config.get("alpha", 0.3))
-    variance_floor = float(config.get("variance_floor", 1e-4))
-
-    # compute gaussian prototypes: mean and variance per class
-    means, variances, class_names = compute_distributional_prototypes(
-        memory=memory,
-        alpha=alpha,
-        variance_floor=variance_floor,
-    )
-
-    # compute log-likelihood scores for each (query embedding, class) pair
-    scores = mahalanobis_score_matrix(
+    formatted, _, _, _ = run_reasoning_detailed(
         embeddings=embeddings,
-        means=means,
-        variances=variances,
+        memory_path=memory_path,
+        config=config,
+    )
+    return formatted
+
+
+def _run_reasoning_with_bundle(
+    embeddings: np.ndarray,
+    memory_bundle: MemoryBundle,
+    config: Dict[str, object] | None = None,
+) -> Tuple[List[Dict[str, object]], List[Dict[str, object]], np.ndarray, List[str]]:
+    cfg = normalize_config(config)
+    E = np.asarray(embeddings, dtype=np.float32)
+    if E.ndim != 2:
+        raise ValueError(f"embeddings must be 2D, got shape={E.shape}")
+    if E.shape[0] == 0:
+        return [], [], np.zeros((0, 0), dtype=np.float32), []
+
+    memory_bank = build_memory_bank(memory_bundle, config=cfg)
+    final_scores, metric_details, provenance = _finalize_scores(E, memory_bank, cfg)
+    class_names = list(memory_bank["class_names"])
+    calibration = resolve_calibration(config=cfg, memory_bundle=memory_bundle)
+
+    diagnostics = {
+        "score_metric": provenance["score_metric"],
+        "primary_metric": provenance["primary_metric"],
+    }
+    decisions = apply_unknown_rejection(
+        scores=final_scores,
+        class_names=class_names,
+        config=cfg,
+        calibration=calibration,
+        diagnostics=diagnostics if cfg["diagnostics"].get("include", True) else None,
     )
 
-    # apply rejection logic on the log-likelihood scores
-    decisions = apply_unknown_rejection(
-        scores=scores,
-        class_names=class_names,
+    if decisions and cfg["diagnostics"].get("include", True):
+        best_modes = provenance["best_mode_indices"]
+        for row_idx, decision in enumerate(decisions):
+            top1_idx = int(decision.get("top1_idx", -1))
+            if top1_idx >= 0 and best_modes.shape[1] > top1_idx:
+                decision["mode_index"] = int(best_modes[row_idx, top1_idx])
+                decision["mode_id"] = int(memory_bank["mode_ids"][decision["mode_index"]])
+            decision["metric_scores"] = {
+                metric: float(detail["class_scores"][row_idx, top1_idx]) if top1_idx >= 0 else float("-inf")
+                for metric, detail in metric_details.items()
+            }
+
+    formatted = format_results(decisions=decisions)
+    return formatted, decisions, final_scores, class_names
+
+
+def run_reasoning_bundle_detailed(
+    embeddings: np.ndarray,
+    memory_bundle: MemoryBundle,
+    config: Dict[str, object] | None = None,
+) -> Tuple[List[Dict[str, object]], List[Dict[str, object]], np.ndarray, List[str]]:
+    return _run_reasoning_with_bundle(
+        embeddings=embeddings,
+        memory_bundle=memory_bundle,
         config=config,
     )
 
-    # format into the stable output schema expected by downstream code
-    return format_results(decisions=decisions)
+
+def run_reasoning_bundle(
+    embeddings: np.ndarray,
+    memory_bundle: MemoryBundle,
+    config: Dict[str, object] | None = None,
+) -> List[Dict[str, object]]:
+    formatted, _, _, _ = run_reasoning_bundle_detailed(
+        embeddings=embeddings,
+        memory_bundle=memory_bundle,
+        config=config,
+    )
+    return formatted
+
 
 def run_reasoning_detailed(
     embeddings: np.ndarray,
     memory_path: str,
-    config: Dict[str, object],
-):
-    """
-    Same as run_reasoning, but also returns internal decisions and similarity matrix
-    for dynamic prototype updating.
-    """
-    memory = load_memory(memory_path=memory_path)
-
-    prototypes, class_names = compute_prototypes(memory=memory)
-
-    temperature = float(config.get("temperature", 1.0))
-    sims = cosine_similarity_matrix(
+    config: Dict[str, object] | None = None,
+) -> Tuple[List[Dict[str, object]], List[Dict[str, object]], np.ndarray, List[str]]:
+    bundle = load_memory_bundle(memory_path)
+    return _run_reasoning_with_bundle(
         embeddings=embeddings,
-        prototypes=prototypes,
-        temperature=temperature,
-    )
-
-    decisions = apply_unknown_rejection(
-        similarities=sims,
-        class_names=class_names,
+        memory_bundle=bundle,
         config=config,
     )
-
-    formatted = format_results(decisions=decisions)
-    return formatted, decisions, sims, class_names

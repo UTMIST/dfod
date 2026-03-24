@@ -1,14 +1,18 @@
 [
   {
     "box": [
-      395,
-      35,
-      3871,
-      2564
+      0,
+      0,
+      444,
+      510
     ],
-    "conf": 0.8027821779251099,
-    "pred_label": "unknown",
-    "pred_unknown": true,
-    "pred_sim": 0.01638457551598549
+    "conf": 0.8390114307403564,
+    "objectness": 0.9975236058235168,
+    "crop_quality": 0.8518122255802155,
+    "combined_det_score": 0.8944906920194626,
+    "source_image_path": "support/Pug/036_814.jpg",
+    "pred_label": "Pug",
+    "pred_unknown": false,
+    "pred_score": -0.2609127461910248
   }
 ]

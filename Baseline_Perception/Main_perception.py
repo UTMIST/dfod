@@ -1,26 +1,25 @@
 """
-DFOD Phase 1: Baseline Perception (Team A)
-
-Pipeline:
-1) Load image from disk (RGB uint8).
-2) Run pretrained detector to produce bounding boxes + confidences.
-3) Postprocess detections (threshold, clip, sanity checks).
-4) Crop detections from original image.
-5) Extract frozen-backbone embeddings for each crop.
-6) Validate outputs and return (detections, embeddings).
-
-All heavy logic lives in the module files in this package.
+DFOD perception with primary detection, auxiliary objectness scoring,
+crop-quality estimation, and adapter-aware embedding extraction.
 """
 
 from __future__ import annotations
 
 from typing import Dict, List, Tuple
+
 import numpy as np
 
-from Baseline_Perception.io import load_image
-from Baseline_Perception.detector import run_detector, postprocess_detections
+from dfod_config import normalize_config
 from Baseline_Perception.cropper import crop_detections
+from Baseline_Perception.detector import (
+    attach_objectness_scores,
+    postprocess_detections,
+    run_detector,
+    run_objectness_detector,
+)
 from Baseline_Perception.embedder import extract_embeddings
+from Baseline_Perception.io import load_image
+from Baseline_Perception.quality import score_and_rank_detections
 from Baseline_Perception.validation import validate_outputs
 
 
@@ -32,51 +31,50 @@ def run_perception(
     device: str = "cuda",
     conf_thresh: float = 0.25,
     max_detections: int = 100,
+    config: Dict[str, object] | None = None,
 ) -> Tuple[List[Detection], np.ndarray]:
-    """
-    Run DFOD Phase 1 perception on a single image.
-
-    Parameters
-    ----------
-    image_path : str
-        Path to an image on disk.
-        Must be readable and convertible to RGB.
-    device : str
-        "cpu" or "cuda".
-    conf_thresh : float
-        Confidence threshold applied during postprocessing.
-        Must be in [0, 1].
-    max_detections : int
-        Hard cap on number of detections to keep after postprocessing.
-
-    Returns
-    -------
-    detections : List[Detection]
-        List of dicts with keys:
-            - "box": List[int] length 4, [x1, y1, x2, y2] in pixel coords
-            - "conf": float in [0, 1]
-        Order defines alignment with embeddings.
-
-    embeddings : np.ndarray
-        Shape (N, D), dtype float32.
-        Each row is L2-normalized (unit norm).
-        Row i corresponds to detections[i].
-    """
+    cfg = normalize_config(config)
     image = load_image(image_path)
 
-    raw_dets = run_detector(image=image, device=device)
-
+    raw_detections = run_detector(
+        image=image,
+        device=device,
+        model_name=str(cfg["perception"].get("detector_model", "yolov8n")),
+    )
     detections = postprocess_detections(
-        detections=raw_dets,
+        detections=raw_detections,
         image_shape=image.shape,
         conf_thresh=conf_thresh,
         max_detections=max_detections,
     )
 
+    if cfg["perception"].get("objectness_enabled", True):
+        try:
+            objectness_detections = run_objectness_detector(
+                image=image,
+                device=device,
+                max_detections=max_detections,
+            )
+            detections = attach_objectness_scores(
+                detections=detections,
+                objectness_detections=objectness_detections,
+                iou_threshold=float(cfg["perception"].get("objectness_iou_threshold", 0.3)),
+            )
+        except Exception:
+            detections = [dict(det, objectness=float(det.get("conf", 0.0))) for det in detections]
+    else:
+        detections = [dict(det, objectness=float(det.get("conf", 0.0))) for det in detections]
+
+    detections = score_and_rank_detections(
+        detections=detections,
+        image_shape=image.shape,
+        config=cfg,
+    )[:max_detections]
+    for detection in detections:
+        detection["source_image_path"] = image_path
+
     crops = crop_detections(image=image, detections=detections)
-
-    embeddings = extract_embeddings(crops=crops, device=device)
-
+    embeddings = extract_embeddings(crops=crops, device=device, config=cfg)
     validate_outputs(detections=detections, embeddings=embeddings)
-
     return detections, embeddings
+

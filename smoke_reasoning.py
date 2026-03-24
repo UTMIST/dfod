@@ -1,9 +1,18 @@
-# smoke_reasoning.py
 import numpy as np
+
 from Baseline_Reasoning.Main_reasoning import run_reasoning
 
-embs = np.load("embeddings.npy")
 
-config = {"tau": 0.5, "margin": 0.1, "temperature": 1.0}
-out = run_reasoning(embeddings=embs, memory_path="memory.npz", config=config)
-print(out)
+embeddings = np.load("embeddings.npy")
+config = {
+    "reasoning": {
+        "metrics": ["mahalanobis", "cosine"],
+        "primary_metric": "mahalanobis",
+        "enable_metric_fusion": True,
+        "score_threshold": -5000.0,
+        "margin_threshold": 0.5,
+    }
+}
+output = run_reasoning(embeddings=embeddings, memory_path="memory.npz", config=config)
+print(output)
+
